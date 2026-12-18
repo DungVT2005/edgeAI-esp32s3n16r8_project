@@ -32,7 +32,10 @@ static const uint8_t PIN_I2S_WS  = 12; // LRCLK
 static const uint8_t PIN_I2S_SD  = 13; // DOUT
 
 // Den RGB WS2812 onboard tren board ESP32-S3 DevKitC-1 (bao trang thai Edge AI)
-static const uint8_t PIN_RGB_LED = 48;
+static const uint8_t PIN_RGB_LED   = 48;
+
+// Den LED ngoai dieu khien bang giong noi ("BAT DEN" / "TAT DEN") - noi qua tro 220-330 Ohm
+static const uint8_t PIN_VOICE_LED = 14;
 
 // ============================================================
 // Wi-Fi & MQTT Configuration (Sua trong include/Secrets.h)

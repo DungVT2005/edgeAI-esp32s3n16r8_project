@@ -14,6 +14,14 @@ Tài liệu này tổng hợp toàn bộ các lệnh cần gõ trong **Terminal 
 python -m pip install -r AI_Training/requirements.txt
 ```
 
+### Tạo file cấu hình Wi-Fi & IP máy tính (`include/Secrets.h`)
+- **Chạy ở đâu:** Terminal trong VS Code
+- **Chạy khi nào:** Lần đầu clone dự án từ GitHub về máy mới (chỉ làm 1 lần).
+- **Để làm gì:** Tạo file `include/Secrets.h` (đã nằm trong `.gitignore` nên không lộ mật khẩu Wi-Fi) để điền `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_BROKER`.
+```powershell
+Copy-Item include/Secrets.example.h include/Secrets.h
+```
+
 ### Mở cổng 1883 trên Windows Firewall cho Mosquitto MQTT
 - **Chạy ở đâu:** Windows PowerShell mở bằng quyền **Run as administrator**
 - **Chạy khi nào:** 1 lần duy nhất sau khi cài Mosquitto MQTT Broker
@@ -36,7 +44,7 @@ pio run
 ```
 
 ### Biên dịch và nạp code lên ESP32-S3
-- **Chạy khi nào:** Sau khi sửa `Config.h` (đổi Wi-Fi, đổi IP máy tính, đổi `SAMPLE_INTERVAL_MS`) hoặc cập nhật code mới cho ESP32-S3.
+- **Chạy khi nào:** Sau khi sửa `include/Secrets.h` (đổi Wi-Fi, đổi IP máy tính), sửa `include/Config.h`, hoặc sau khi train xuất mô hình TinyML mới (`room_model.h`, `health_model.h`, `audio_model.h`).
 - **Để làm gì:** Nạp chương trình mới nhất vào chip ESP32-S3 (tương đương bấm mũi tên `→` ở thanh dưới VS Code).
 ```powershell
 pio run -t upload
@@ -102,10 +110,10 @@ python AI_Training/training/evaluate_model.py
 python AI_Training/training/export_model.py
 ```
 
-### Giai đoạn 6 – Chạy Web Dashboard AIoT & Lưu lịch sử dự đoán
+### Giai đoạn 6 – Chạy Web Dashboard AIoT 3 Nhánh & Lưu lịch sử dự đoán
 - **Chạy ở đâu:** Terminal trong VS Code
-- **Chạy khi nào:** Khi muốn theo dõi cảm biến, kết quả dự đoán Edge AI, biểu đồ xu hướng và lưu lịch sử dự đoán theo thời gian thực trên trình duyệt.
-- **Để làm gì:** Kết nối MQTT Broker lắng nghe topic `smartroom/prediction`, tự động lưu lịch sử vào `AI_Training/data/history/prediction_history.csv` và mở Web Dashboard tại `http://localhost:8000`.
+- **Chạy khi nào:** Khi muốn theo dõi đồng thời cả 3 nhánh Edge AI (Môi trường phòng + Sức khỏe MAX30102 + Âm thanh INMP441), biểu đồ xu hướng và lưu lịch sử dự đoán theo thời gian thực trên trình duyệt.
+- **Để làm gì:** Kết nối MQTT Broker lắng nghe 3 topic (`smartroom/prediction`, `smartroom/health`, `smartroom/audio`), tự động lưu lịch sử vào `AI_Training/data/history/prediction_history.csv` và mở Web Dashboard tại `http://localhost:8000`.
 - **Cách dừng:** Bấm chuột vào Terminal đang chạy, nhấn **`Ctrl + C`**.
 ```powershell
 python AI_Training/dashboard/app.py
@@ -163,7 +171,7 @@ python AI_Training/training/train_audio_model.py
 
 ### Xem địa chỉ IPv4 hiện tại của máy tính
 - **Chạy khi nào:** Khi ESP32-S3 báo `[MQTT] Chua ket noi Broker` hoặc `[MQTT] That bai (rc=-2)`.
-- **Để làm gì:** Kiểm tra lại dòng **IPv4 Address** trong mục **Wireless LAN adapter Wi-Fi** để điền đúng vào `MQTT_BROKER` trong `include/Config.h`.
+- **Để làm gì:** Kiểm tra lại dòng **IPv4 Address** trong mục **Wireless LAN adapter Wi-Fi** để điền đúng vào `MQTT_BROKER` trong `include/Secrets.h`.
 ```powershell
 ipconfig
 ```
@@ -183,4 +191,27 @@ services.msc
 (Get-Content AI_Training/data/processed/training_data.csv).Count - 1
 (Get-Content AI_Training/data/raw/health_data.csv).Count - 1
 (Get-Content AI_Training/data/raw/audio_data.csv).Count - 1
+```
+
+### Xóa sạch dữ liệu CSV cũ để thu mới từ đầu (tùy chọn)
+- **Chạy khi nào:** Khi muốn làm mới hoàn toàn dữ liệu thô của một nhánh trước khi thu lại.
+```powershell
+# Reset dữ liệu môi trường phòng (Nhánh 1):
+Set-Content AI_Training/data/raw/sensor_data.csv "timestamp,temperature,humidity,light_level,ir_detected,label"
+
+# Reset dữ liệu sức khỏe MAX30102 (Nhánh 2):
+Set-Content AI_Training/data/raw/health_data.csv "timestamp,bpm,spo2,hrv_rmssd,perfusion_index,peak_stability,label"
+
+# Reset dữ liệu âm thanh INMP441 (Nhánh 3):
+Set-Content AI_Training/data/raw/audio_data.csv "timestamp,rms_db,zcr,band_low,band_mid_low,band_mid_high,band_high,label"
+```
+
+---
+
+## 5. Lệnh Git đẩy cập nhật lên GitHub
+- **Chạy khi nào:** Sau khi bạn train xong model mới (`health_model.h`, `audio_model.h`) hoặc sửa code muốn lưu lên repo GitHub.
+```powershell
+git add .
+git commit -m "Cap nhat du lieu va mo hinh TinyML moi"
+git push
 ```

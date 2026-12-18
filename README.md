@@ -65,6 +65,7 @@ Hệ thống AIoT & Edge AI đa nhiệm chạy trên **ESP32-S3 N16R8** (Dual-co
 | | | `SD` (DOUT) | **GPIO 13** | I2S Data In | |
 | | | `L/R` | **`GND`** | Chọn kênh trái | **Bắt buộc nối `L/R` xuống `GND`** để xuất đúng kênh Left! |
 | 8 | **RGB LED Onboard** | WS2812 có sẵn | **GPIO 48** | Neopixel (tích hợp) | Đổi màu tự động theo trạng thái Edge AI (Xanh lá / Vàng / Đỏ / Xanh dương / Tím / Cam). |
+| 9 | **LED điều khiển giọng nói** | Chân `+` (qua trở `220–330 Ω`) | **GPIO 14** | Digital Output | Chân `-` nối `GND`. Tự động Bật/Tắt khi Audio AI nhận `"BAT DEN"` / `"TAT DEN"` (≥ 75%). |
 
 ### Các chân TUYỆT ĐỐI KHÔNG DÙNG trên ESP32-S3 N16R8
 - **GPIO 26 – 32:** Flash nội.
@@ -113,17 +114,58 @@ Thư viện bộ lọc dùng chung tại `include/SignalFilters.h` gồm đủ 5
 | **Nhấn giữ ≥ 3 giây** | Màn hình `1/5`, `2/5`, `4/5` hoặc `5/5` | Đo cảm biến phòng và chạy suy luận Room AI **ngay lập tức**. |
 | **Nhấn giữ ≥ 3 giây** | Màn hình `3/5 (System & MQTT)` | **Bật / Tắt gửi MQTT** (`ON` ↔ `OFF`) để chạy thuần Offline Edge AI. |
 
-### 4.4. Đèn RGB Onboard (GPIO 48) báo trạng thái Edge AI
-- **Mặc định (theo Room AI):** Xanh lá = `comfortable` | Vàng = `slightly_uncomfortable` | Đỏ = `uncomfortable`.
-- **Khi đang ở màn hình `4/5 HEALTH` (có nhịp ổn định):** Xanh dương = `NGHI NGOI` | Tím = `CANG THANG` | Cam = `VAN DONG` | Đỏ = `RUNG TAY!`.
+### 4.4. Đèn RGB Onboard (GPIO 48) & Điều khiển thông minh bằng giọng nói (LED GPIO 14)
+- **Đèn RGB Onboard (GPIO 48):**
+  - Mặc định (Room AI): Xanh lá = `comfortable` | Vàng = `slightly_uncomfortable` | Đỏ = `uncomfortable`.
+  - Màn hình `4/5 HEALTH` (có nhịp ổn định): Xanh dương = `NGHI NGOI` | Tím = `CANG THANG` | Cam = `VAN DONG` | Đỏ = `RUNG TAY!`.
+- **Điều khiển thông minh bằng Audio Edge AI (độ tự tin ≥ 75%, chống lặp 1 giây):**
+  - **`"BAT DEN"`** *(khi đã train `audio_model.h`)* → Bật LED ngoài ở **GPIO 14** (`HIGH`).
+  - **`"TAT DEN"`** *(khi đã train `audio_model.h`)* → Tắt LED ngoài ở **GPIO 14** (`LOW`).
+  - **`"DO TIM"`** *(khi đã train `audio_model.h`)* → Tự động nhảy màn hình OLED sang **`4/5 HEALTH`**.
+  - **`"VO TAY"`** → Tự động chuyển màn hình OLED sang màn hình kế tiếp.
 
 ---
 
-## 5. Hướng dẫn đo cảm biến & Huấn luyện Edge AI (7A & 7B)
+## 5. Hướng dẫn cài đặt từ A–Z, Đo cảm biến & Huấn luyện 3 Nhánh Edge AI
 
-*(Xem đầy đủ mọi lệnh gõ Terminal tại [COMMANDS.md](COMMANDS.md))*
+*(Xem danh sách tổng hợp toàn bộ lệnh Terminal tại [COMMANDS.md](COMMANDS.md))*
 
-### 5.1. Cách đo MAX30102 chính xác & Huấn luyện Health Edge AI (7A)
+### 5.0. Cài đặt môi trường từ con số 0 (Chỉ làm 1 lần)
+1. **Cài Mosquitto MQTT Broker trên Windows:**
+   - Tải tại `mosquitto.org/download/` → cài đặt mặc định vào `C:\Program Files\mosquitto`.
+   - Mở `C:\Program Files\mosquitto\mosquitto.conf` bằng **Notepad (Run as administrator)**, thêm 2 dòng sau vào cuối file rồi lưu:
+     ```conf
+     listener 1883
+     allow_anonymous true
+     ```
+   - Mở `Win + R` → gõ `services.msc` → chuột phải **Mosquitto Broker** chọn **Restart**.
+   - Mở **PowerShell (Run as administrator)** mở cổng 1883:
+     ```powershell
+     New-NetFirewallRule -DisplayName "Mosquitto MQTT 1883" -Direction Inbound -Protocol TCP -LocalPort 1883 -Action Allow
+     ```
+2. **Cài thư viện Python & Tạo file Wi-Fi bí mật (`include/Secrets.h`):**
+   ```powershell
+   python -m pip install -r AI_Training/requirements.txt
+   Copy-Item include/Secrets.example.h include/Secrets.h
+   ```
+   Mở `include/Secrets.h`, điền tên Wi-Fi **2.4GHz**, mật khẩu Wi-Fi và **IPv4 máy tính** (xem bằng lệnh `ipconfig`).
+3. **Nạp firmware lên ESP32-S3:** Cắm cáp USB-C vào cổng `COM/UART`, bấm biểu tượng **Upload (`→`)** ở thanh dưới cùng VS Code.
+
+### 5.1. Thu thập & Huấn luyện Nhánh 1 – Room Edge AI (DHT22 + LDR + IR)
+1. **Thu dữ liệu cảm biến phòng** (để chạy nhiều khung giờ / điều kiện nóng-mát-lạnh, xong nhấn `Ctrl + C`):
+   ```powershell
+   python AI_Training/collector/mqtt_collector.py
+   ```
+2. **Làm sạch, gán nhãn, huấn luyện, đánh giá & xuất `include/room_model.h`:**
+   ```powershell
+   python AI_Training/preprocessing/clean_data.py
+   python AI_Training/training/train_model.py
+   python AI_Training/training/evaluate_model.py
+   python AI_Training/training/export_model.py
+   ```
+3. Bấm **Upload (`→`)** trong VS Code để nạp `room_model.h` mới lên ESP32-S3.
+
+### 5.2. Cách đo MAX30102 chính xác & Huấn luyện Nhánh 2 – Health Edge AI (7A)
 1. **Cách đặt ngón tay đúng kỹ thuật:**
    - Bấm nút sang màn hình **`4/5 MAX30102 HEALTH`**.
    - Đặt **nhẹ nhàng** phần thịt đầu ngón trỏ phủ kín mắt LED đỏ của MAX30102 — **không ấn mạnh** (ép dẹt mạch máu mất sóng AC) và **không nhấc hở**.
@@ -140,7 +182,7 @@ Thư viện bộ lọc dùng chung tại `include/SignalFilters.h` gồm đủ 5
    ```
    Lệnh này tự tạo `include/health_model.h` và biểu đồ `health_confusion_matrix.png`. Bấm **Upload (`→`)** trong VS Code là ESP32-S3 tự bật **Health Edge AI**!
 
-### 5.2. Cách nói vào INMP441 & Huấn luyện Audio Edge AI (7B)
+### 5.3. Cách nói vào INMP441 & Huấn luyện Nhánh 3 – Audio Edge AI (7B)
 1. Bấm nút sang màn hình **`5/5 INMP441 AUDIO`**. Nói thử trước micro cách **10–20 cm** để thấy thanh âm lượng và chữ `NOI: ...` phản hồi.
 2. **Thu mẫu cho từng khẩu lệnh tiếng Việt (nói rõ lặp lại ~30–40 giây mỗi lệnh, nhấn `Ctrl + C` để đổi lệnh):**
    ```powershell
@@ -211,4 +253,4 @@ SmartRoomAI/
 - **OLED không sáng:** Kiểm tra `VCC (3V3)`, `GND`, `SDA (GPIO 8)`, `SCL (GPIO 9)`. Nếu báo không thấy `0x3C`, đổi `OLED_I2C_ADDR` trong `include/Config.h` sang `0x3D`.
 - **MAX30102 không lên nhịp / báo rung tay:** Kiểm tra dây `SDA/SCL` chung OLED, nguồn `3V3`, đặt ngón tay **vừa chạm nhẹ** và giữ yên ít nhất 5 giây qua giai đoạn Warm-up.
 - **INMP441 luôn hiện `-65 dB` (không có tiếng):** Kiểm tra dây **`L/R` đã nối `GND` chưa** và đúng 3 chân `SCK=11`, `WS=12`, `SD=13`.
-- **Không nối được MQTT Broker:** Chạy `ipconfig` xem lại IPv4 máy tính → sửa `MQTT_BROKER` trong `include/Config.h` → kiểm tra dịch vụ `Mosquitto Broker` (`services.msc`) và Firewall cổng `1883`.
+- **Không nối được MQTT Broker:** Chạy `ipconfig` xem lại IPv4 máy tính → sửa `MQTT_BROKER` trong **`include/Secrets.h`** → kiểm tra dịch vụ `Mosquitto Broker` (`services.msc`) và Firewall cổng `1883`.

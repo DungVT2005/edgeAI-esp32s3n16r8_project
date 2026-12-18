@@ -338,6 +338,7 @@ void taskAudio(void* parameter) {
 
     uint32_t lastPublishMs = 0;
     uint32_t holdLabelUntilMs = 0;
+    uint32_t lastVoiceActionMs = 0;
     AudioAiPrediction heldPred = {AudioClass::IM_LANG, 1.0f, false};
 
     for (;;) {
@@ -346,6 +347,39 @@ void taskAudio(void* parameter) {
             if (inmp441Sensor.readAndProcess(feat)) {
                 AudioAiPrediction pred = audioAiModel.predict(feat);
                 uint32_t now = millis();
+
+                // Logic dieu khien thong minh: do tu tin >= 75% va chong lap 1 giay (1000ms)
+                if (feat.voiceActive && pred.confidence >= 0.75f && (now - lastVoiceActionMs >= 1000)) {
+                    if (pred.usingMlModel && pred.cls == AudioClass::BAT_DEN) {
+                        digitalWrite(PIN_VOICE_LED, HIGH);
+                        lastVoiceActionMs = now;
+                        Serial.printf("[VoiceAction] BAT DEN (%.0f%%) -> LED GPIO %u = ON\n",
+                                      pred.confidence * 100.0f, PIN_VOICE_LED);
+                    } else if (pred.usingMlModel && pred.cls == AudioClass::TAT_DEN) {
+                        digitalWrite(PIN_VOICE_LED, LOW);
+                        lastVoiceActionMs = now;
+                        Serial.printf("[VoiceAction] TAT DEN (%.0f%%) -> LED GPIO %u = OFF\n",
+                                      pred.confidence * 100.0f, PIN_VOICE_LED);
+                    } else if (pred.usingMlModel && pred.cls == AudioClass::DO_TIM) {
+                        if (xSemaphoreTake(stateMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
+                            sysState.currentMode = DisplayMode::HEALTH_MONITOR;
+                            xSemaphoreGive(stateMutex);
+                        }
+                        lastVoiceActionMs = now;
+                        Serial.printf("[VoiceAction] DO TIM (%.0f%%) -> Nhay OLED sang 4/5 HEALTH\n",
+                                      pred.confidence * 100.0f);
+                    } else if (pred.cls == AudioClass::VO_TAY) {
+                        uint8_t nextMode = 0;
+                        if (xSemaphoreTake(stateMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
+                            nextMode = (static_cast<uint8_t>(sysState.currentMode) + 1) % 5;
+                            sysState.currentMode = static_cast<DisplayMode>(nextMode);
+                            xSemaphoreGive(stateMutex);
+                        }
+                        lastVoiceActionMs = now;
+                        Serial.printf("[VoiceAction] VO TAY (%.0f%%) -> Chuyen OLED sang %u/5\n",
+                                      pred.confidence * 100.0f, nextMode + 1);
+                    }
+                }
 
                 // Giu nhan khau lenh vua noi 1.5 giay tren OLED cho nguoi dung kip doc
                 if (feat.voiceActive && pred.cls != AudioClass::IM_LANG) {
@@ -507,6 +541,8 @@ void setup() {
     ldrSensor.begin();
     irSensor.begin();
     buttonManager.begin();
+    pinMode(PIN_VOICE_LED, OUTPUT);
+    digitalWrite(PIN_VOICE_LED, LOW);
     aiModel.begin();
     healthAiModel.begin();
     audioAiModel.begin();
