@@ -121,11 +121,11 @@ Thư viện bộ lọc dùng chung tại `include/SignalFilters.h` gồm đủ 5
 - **Đèn RGB Onboard (GPIO 48):**
   - Mặc định (Room AI): Xanh lá = `comfortable` | Vàng = `slightly_uncomfortable` | Đỏ = `uncomfortable`.
   - Màn hình `4/5 HEALTH` (có nhịp ổn định): Xanh dương = `NGHI NGOI` | Tím = `CANG THANG` | Cam = `VAN DONG` | Đỏ = `RUNG TAY!`.
-- **Điều khiển thông minh bằng Audio Edge AI (độ tự tin ≥ 75%, chống lặp 1 giây):**
-  - **`"BAT DEN"`** *(khi đã train `audio_model.h`)* → Bật LED ngoài ở **GPIO 14** (`HIGH`).
-  - **`"TAT DEN"`** *(khi đã train `audio_model.h`)* → Tắt LED ngoài ở **GPIO 14** (`LOW`).
-  - **`"DO TIM"`** *(khi đã train `audio_model.h`)* → Tự động nhảy màn hình OLED sang **`4/5 HEALTH`**.
-  - **`"VO TAY"`** → Tự động chuyển màn hình OLED sang màn hình kế tiếp.
+- **Điều khiển thông minh bằng Audio Edge AI (chỉ kích hoạt sau khi đã train `audio_model.h`, chống lặp 1.5 giây):**
+  - **`"BAT DEN"`** (≥ 75%) → Bật LED ngoài ở **GPIO 14** (`HIGH`).
+  - **`"TAT DEN"`** (≥ 75%) → Tắt LED ngoài ở **GPIO 14** (`LOW`).
+  - **`"DO TIM"`** (≥ 75%) → Tự động nhảy màn hình OLED sang **`4/5 HEALTH`**.
+  - **`"VO TAY"`** (≥ 80% và `> -30 dB`) → Tự động chuyển màn hình OLED sang màn hình kế tiếp.
 
 ---
 

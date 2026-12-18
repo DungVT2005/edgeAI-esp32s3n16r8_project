@@ -357,19 +357,21 @@ void taskAudio(void* parameter) {
                 AudioAiPrediction pred = audioAiModel.predict(feat);
                 uint32_t now = millis();
 
-                // Logic dieu khien thong minh: do tu tin >= 75% va chong lap 1 giay (1000ms)
-                if (feat.voiceActive && pred.confidence >= 0.75f && (now - lastVoiceActionMs >= 1000)) {
-                    if (pred.usingMlModel && pred.cls == AudioClass::BAT_DEN) {
+                // Logic dieu khien thong minh: CHI kich hoat khi da train audio_model.h (usingMlModel == true),
+                // do tu tin >= 75% va chong lap 1.5 giay (tranh nhieu phong / chan I2S ho tu nhay mode OLED)
+                if (pred.usingMlModel && feat.voiceActive && pred.confidence >= 0.75f &&
+                    (now - lastVoiceActionMs >= 1500)) {
+                    if (pred.cls == AudioClass::BAT_DEN) {
                         digitalWrite(PIN_VOICE_LED, HIGH);
                         lastVoiceActionMs = now;
                         Serial.printf("[VoiceAction] BAT DEN (%.0f%%) -> LED GPIO %u = ON\n",
                                       pred.confidence * 100.0f, PIN_VOICE_LED);
-                    } else if (pred.usingMlModel && pred.cls == AudioClass::TAT_DEN) {
+                    } else if (pred.cls == AudioClass::TAT_DEN) {
                         digitalWrite(PIN_VOICE_LED, LOW);
                         lastVoiceActionMs = now;
                         Serial.printf("[VoiceAction] TAT DEN (%.0f%%) -> LED GPIO %u = OFF\n",
                                       pred.confidence * 100.0f, PIN_VOICE_LED);
-                    } else if (pred.usingMlModel && pred.cls == AudioClass::DO_TIM) {
+                    } else if (pred.cls == AudioClass::DO_TIM) {
                         if (xSemaphoreTake(stateMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
                             sysState.currentMode = DisplayMode::HEALTH_MONITOR;
                             xSemaphoreGive(stateMutex);
@@ -377,7 +379,7 @@ void taskAudio(void* parameter) {
                         lastVoiceActionMs = now;
                         Serial.printf("[VoiceAction] DO TIM (%.0f%%) -> Nhay OLED sang 4/5 HEALTH\n",
                                       pred.confidence * 100.0f);
-                    } else if (pred.cls == AudioClass::VO_TAY) {
+                    } else if (pred.cls == AudioClass::VO_TAY && pred.confidence >= 0.80f && feat.rmsDb > -30.0f) {
                         uint8_t nextMode = 0;
                         if (xSemaphoreTake(stateMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
                             nextMode = (static_cast<uint8_t>(sysState.currentMode) + 1) % 5;
@@ -385,8 +387,8 @@ void taskAudio(void* parameter) {
                             xSemaphoreGive(stateMutex);
                         }
                         lastVoiceActionMs = now;
-                        Serial.printf("[VoiceAction] VO TAY (%.0f%%) -> Chuyen OLED sang %u/5\n",
-                                      pred.confidence * 100.0f, nextMode + 1);
+                        Serial.printf("[VoiceAction] VO TAY (%.0f%%, %.1fdB) -> Chuyen OLED sang %u/5\n",
+                                      pred.confidence * 100.0f, feat.rmsDb, nextMode + 1);
                     }
                 }
 
