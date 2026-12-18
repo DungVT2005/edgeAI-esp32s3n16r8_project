@@ -1,0 +1,26 @@
+CompileFlags:
+  Remove:
+    - -mlongcalls
+    - -fstrict-volatile-bitfields
+    - -fno-tree-switch-conversion
+    - -freorder-blocks
+    - -fno-jump-tables
+    - -mfix-esp32-psram-cache-issue
+    - -mfix-esp32-psram-cache-strategy=*
+  Add:
+    - --target=i686-unknown-linux-gnu
+    - -D__XTENSA__
+    - -isystem
+    - C:/Users/Admin/.platformio/packages/toolchain-xtensa-esp32s3/xtensa-esp32s3-elf/include/c++/8.4.0
+    - -isystem
+    - C:/Users/Admin/.platformio/packages/toolchain-xtensa-esp32s3/xtensa-esp32s3-elf/include/c++/8.4.0/xtensa-esp32s3-elf
+    - -isystem
+    - C:/Users/Admin/.platformio/packages/toolchain-xtensa-esp32s3/xtensa-esp32s3-elf/include/c++/8.4.0/backward
+    - -isystem
+    - C:/Users/Admin/.platformio/packages/toolchain-xtensa-esp32s3/lib/gcc/xtensa-esp32s3-elf/8.4.0/include
+    - -isystem
+    - C:/Users/Admin/.platformio/packages/toolchain-xtensa-esp32s3/lib/gcc/xtensa-esp32s3-elf/8.4.0/include-fixed
+    - -isystem
+    - C:/Users/Admin/.platformio/packages/toolchain-xtensa-esp32s3/xtensa-esp32s3-elf/sys-include
+    - -isystem
+    - C:/Users/Admin/.platformio/packages/toolchain-xtensa-esp32s3/xtensa-esp32s3-elf/include
