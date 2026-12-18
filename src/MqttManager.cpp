@@ -72,6 +72,13 @@ void MqttManager::loop() {
     }
 }
 
+void MqttManager::disconnect() {
+    if (_mqttClient.connected()) {
+        _mqttClient.disconnect();
+        Serial.println("[MQTT] Da ngat ket noi Broker.");
+    }
+}
+
 bool MqttManager::isConnected() {
     return _mqttClient.connected();
 }

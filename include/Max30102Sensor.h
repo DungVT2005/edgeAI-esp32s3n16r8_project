@@ -28,6 +28,7 @@ public:
 
     // Goi dinh ky ~100Hz (moi 10ms) tren Core 1 (ben trong khoa i2cMutex)
     bool update();
+    void sleep();
     HealthReading getReading() const { return _reading; }
 
 private:

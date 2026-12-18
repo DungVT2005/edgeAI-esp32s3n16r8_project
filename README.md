@@ -56,7 +56,7 @@ Hệ thống AIoT & Edge AI đa nhiệm chạy trên **ESP32-S3 N16R8** (Dual-co
 | 1 | **LDR (Ánh sáng)** | `AO` hoặc `DO` | **GPIO 4** | `ADC1_CH3` | Dùng **ADC1** để không xung đột Wi-Fi. Module 3 chân `DO`: vặn biến trở chỉnh ngưỡng bật/tắt đèn phòng. |
 | 2 | **DHT22 (Nhiệt/Ẩm)** | `DATA` | **GPIO 5** | Digital | Nguồn `3V3`. Nếu dùng cảm biến rời 4 chân, thêm trở kéo lên `4.7–10 kΩ` lên `3V3`. |
 | 3 | **IR Sensor** | `OUT` | **GPIO 6** | Digital Input | Bắt buộc cấp **`3V3`** (không cấp 5V). Chỉnh biến trở xanh sao cho không có vật thì LED tắt. |
-| 4 | **Button (Nút nhấn)** | 1 chân *(chân kia nối `GND`)* | **GPIO 7** | `INPUT_PULLUP` | Nhấn nhanh: đổi màn hình. Nhấn giữ **≥ 3 giây**: đo ngay / bật-tắt MQTT. |
+| 4 | **Button (Nút nhấn)** | 1 chân *(chân kia nối `GND`)* | **GPIO 7** | `INPUT_PULLUP` + `RTC_GPIO7` | Nhấn nhanh: đổi màn hình. Giữ **3s** (màn `3/5`): bật/tắt MQTT tức thì. Giữ **5s** (màn khác): Deep Sleep. Giữ **2s**: mở lại máy. |
 | 5 | **OLED 0.96" SSD1306** | `SDA` / `SCL` | **GPIO 8 / GPIO 9** | I2C (`0x3C`) | Bus I2C mặc định của ESP32-S3. Dùng chung bus với MAX30102. |
 | 6 | **MAX30102 (Tim/SpO2)** | `SDA` / `SCL` | **GPIO 8 / GPIO 9** | I2C (`0x57`) | Nối **chung hàng** `SDA/SCL/3V3/GND` với OLED. Khác địa chỉ nên không trùng. |
 | | *(Tùy chọn)* | `INT` | **GPIO 10** | Digital | Không bắt buộc nối. |
@@ -107,12 +107,15 @@ Thư viện bộ lọc dùng chung tại `include/SignalFilters.h` gồm đủ 5
 | **4/5 – MAX30102 Health** | `BPM`, `SpO2 (%)`, `HRV (ms)`, `PI (%)` và khung kết quả `AI: NGHI NGOI / RUNG TAY!...` | Đo sức khỏe & phân loại trạng thái sinh lý theo thời gian thực. |
 | **5/5 – INMP441 Audio** | Mức âm (`dB`), Nền ồn (`dB`), thanh âm lượng, trạng thái `[ML]`/`[DSP]` và khung `NOI: ...` | Hiển thị độ ồn và khẩu lệnh tiếng Việt / âm thanh vừa nhận diện. |
 
-### 4.3. Thao tác nút nhấn Button (GPIO 7)
-| Thao tác | Đang ở màn hình nào | Tác dụng |
+### 4.3. Thao tác nút nhấn Button (GPIO 7 – Chống dội 2 lớp & Deep Sleep)
+*(Nút nhấn đã tích hợp chống dội ≥ 3 mẫu ổn định + 60 ms debounce + 250 ms cooldown sau khi nhả để tránh nhảy đúp màn hình)*
+
+| Thao tác | Đang ở trạng thái / màn hình | Tác dụng |
 | :--- | :--- | :--- |
-| **Nhấn nhanh (1 cái)** | Bất kỳ màn hình nào | Chuyển vòng quanh 5 màn hình: `1/5` → `2/5` → `3/5` → `4/5` → `5/5`. |
-| **Nhấn giữ ≥ 3 giây** | Màn hình `1/5`, `2/5`, `4/5` hoặc `5/5` | Đo cảm biến phòng và chạy suy luận Room AI **ngay lập tức**. |
-| **Nhấn giữ ≥ 3 giây** | Màn hình `3/5 (System & MQTT)` | **Bật / Tắt gửi MQTT** (`ON` ↔ `OFF`) để chạy thuần Offline Edge AI. |
+| **Nhấn nhanh (`< 3 giây`)** | Bất kỳ màn hình nào (`1/5 → 5/5`) | Chuyển vòng quanh 5 màn hình: `1/5` → `2/5` → `3/5` → `4/5` → `5/5`. |
+| **Nhấn giữ `≥ 3 giây`** | Màn hình `3/5 (System & MQTT)` | **Bật / Tắt MQTT tức thì** (`ON` ↔ `OFF`, gọi `disconnect()` ngay lập tức để chạy thuần Offline Edge AI). |
+| **Nhấn giữ `≥ 5 giây`** | Các màn hình còn lại (`1/5`, `2/5`, `4/5`, `5/5`) | **Tắt toàn bộ hệ thống & vào Deep Sleep** (OLED hiện `SYSTEM SLEEP / Tha nut de ngu...` → thả nút ra sẽ tắt OLED, MAX30102, INMP441, LED, Wi-Fi/MQTT). |
+| **Nhấn giữ `≥ 2 giây`** | Khi máy đang ở **Deep Sleep** | **Đánh thức & khởi động lại hệ thống** *(nhấn nhả dưới 2 giây máy sẽ tự ngủ tiếp để chống chạm nhầm; tự bỏ qua lần nhả nút mở máy để không nhảy mode)*. |
 
 ### 4.4. Đèn RGB Onboard (GPIO 48) & Điều khiển thông minh bằng giọng nói (LED GPIO 14)
 - **Đèn RGB Onboard (GPIO 48):**

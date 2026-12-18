@@ -58,6 +58,14 @@ bool Inmp441Sensor::begin() {
     return true;
 }
 
+void Inmp441Sensor::sleep() {
+    if (!_ready) return;
+    i2s_stop(I2S_PORT);
+    i2s_driver_uninstall(I2S_PORT);
+    _ready = false;
+    Serial.println("[INMP441] Da tat driver I2S.");
+}
+
 float Inmp441Sensor::goertzelMagnitude(const float* samples, size_t count,
                                        float targetFreqHz, float sampleRateHz) {
     float k = (count * targetFreqHz) / sampleRateHz;

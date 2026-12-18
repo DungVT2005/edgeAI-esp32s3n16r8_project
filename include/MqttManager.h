@@ -10,6 +10,7 @@ public:
     MqttManager();
     void begin();
     void loop();
+    void disconnect();
     bool isConnected();
     bool publishSensorData(float temp, float hum, int lightLevel, bool irDetected);
     bool publishPrediction(float temp, float hum, int lightLevel, bool irDetected,

@@ -64,6 +64,16 @@ bool Max30102Sensor::begin(TwoWire& wirePort) {
     return true;
 }
 
+void Max30102Sensor::sleep() {
+    if (!_ready) return;
+    _sensor.setPulseAmplitudeRed(0);
+    _sensor.setPulseAmplitudeIR(0);
+    _sensor.setPulseAmplitudeGreen(0);
+    _sensor.shutDown();
+    _ready = false;
+    Serial.println("[MAX30102] Da tat LED & chuyen sang che do Shutdown.");
+}
+
 void Max30102Sensor::resetFilters() {
     _dcIrFilter.reset();
     _dcRedFilter.reset();

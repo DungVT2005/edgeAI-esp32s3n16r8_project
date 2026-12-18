@@ -135,7 +135,7 @@ void DisplayManager::showSystemScreen(bool wifiConnected, bool mqttConnected,
     _oled.printf("MQTT : %s", mqttConnected ? "Connected" : "Offline");
 
     _oled.setCursor(0, 36);
-    _oled.printf("Send : %s", mqttEnabled ? "ON  (Giunh=OFF)" : "OFF (Giunh=ON)");
+    _oled.printf("Send : %s", mqttEnabled ? "ON (Giu 3s=OFF)" : "OFF(Giu 3s=ON)");
 
     _oled.setCursor(0, 48);
     _oled.printf("Free RAM: %lu KB", static_cast<unsigned long>(freeHeapKb));
@@ -251,4 +251,11 @@ void DisplayManager::showAudioScreen(bool sensorReady, float rmsDb, float noiseF
     _oled.setTextColor(SSD1306_WHITE);
 
     _oled.display();
+}
+
+void DisplayManager::sleep() {
+    if (!_initialized) return;
+    _oled.clearDisplay();
+    _oled.display();
+    _oled.ssd1306_command(SSD1306_DISPLAYOFF);
 }

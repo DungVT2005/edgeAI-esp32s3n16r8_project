@@ -24,6 +24,7 @@ public:
 
     // Doc 1 khung 256 mau @ 16kHz (~16ms), chay bo loc DSP & rut 6 dac trung am thanh
     bool readAndProcess(AudioFeatures& outFeatures);
+    void sleep();
 
 private:
     float goertzelMagnitude(const float* samples, size_t count, float targetFreqHz, float sampleRateHz);

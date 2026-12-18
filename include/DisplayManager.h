@@ -31,6 +31,7 @@ public:
                           float hrvRmssd, float pi, const char* healthAiLabel, float healthConf);
     void showAudioScreen(bool sensorReady, float rmsDb, float noiseFloorDb,
                          bool voiceActive, const char* audioAiLabel, float audioConf, bool usingMl);
+    void sleep();
 
 private:
     Adafruit_SSD1306 _oled;

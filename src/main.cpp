@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_sleep.h>
+#include <driver/rtc_io.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -27,7 +29,7 @@ IrSensor irSensor(PIN_IR_OUT);
 Max30102Sensor max30102Sensor;
 Inmp441Sensor inmp441Sensor(PIN_I2S_SCK, PIN_I2S_WS, PIN_I2S_SD);
 DisplayManager displayManager;
-ButtonManager buttonManager(PIN_BUTTON, DEBOUNCE_DELAY_MS, LONG_PRESS_MS);
+ButtonManager buttonManager(PIN_BUTTON, DEBOUNCE_DELAY_MS, LONG_PRESS_MS, SLEEP_PRESS_MS, BUTTON_COOLDOWN_MS);
 MqttManager mqttManager;
 AiModel aiModel;
 HealthAiModel healthAiModel;
@@ -99,6 +101,11 @@ SemaphoreHandle_t i2cMutex    = nullptr;
 QueueHandle_t     mqttQueue   = nullptr;
 QueueHandle_t     healthQueue = nullptr;
 QueueHandle_t     audioQueue  = nullptr;
+
+// Task handles de tam dung an toan truoc khi vao Deep Sleep
+TaskHandle_t taskNetworkHandle  = nullptr;
+TaskHandle_t taskMax30102Handle = nullptr;
+TaskHandle_t taskAudioHandle    = nullptr;
 
 // ============================================================
 // Den RGB onboard (GPIO 48) bao trang thai Edge AI
@@ -229,6 +236,8 @@ void taskNetwork(void* parameter) {
 
         if (publishEnabled) {
             mqttManager.loop();
+        } else if (mqttManager.isConnected()) {
+            mqttManager.disconnect();
         }
 
         bool wifiOk = (WiFi.status() == WL_CONNECTED);
@@ -464,6 +473,66 @@ void runSensorAndAiCycle() {
     refreshDisplaySafe();
 }
 
+// ============================================================
+// Tat toan bo ngoai vi & dua ESP32-S3 vao Deep Sleep (thuc day bang PIN_BUTTON)
+// ============================================================
+void enterDeepSleep() {
+    Serial.println("[System] Giu >= 5s -> Dang tat toan bo he thong & vao Deep Sleep...");
+
+    // 1. Giu khoa i2cMutex TRUOC khi suspend TaskMax30102 de tranh treo bus I2C dang do giao dich
+    bool hasI2c = (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(500)) == pdTRUE);
+
+    if (taskNetworkHandle != nullptr)  vTaskSuspend(taskNetworkHandle);
+    if (taskMax30102Handle != nullptr) vTaskSuspend(taskMax30102Handle);
+    if (taskAudioHandle != nullptr)    vTaskSuspend(taskAudioHandle);
+
+    // 2. Hien thi thong bao & cho nguoi dung nha nut truoc khi ngu
+    //    (Neu khong cho nha nut, ext0 muc LOW se danh thuc ESP32 ngay lap tuc)
+    displayManager.showSplash("SYSTEM SLEEP", "Tha nut de ngu...");
+
+    uint32_t highSince = 0;
+    while (true) {
+        if (digitalRead(PIN_BUTTON) == HIGH) {
+            if (highSince == 0) highSince = millis();
+            if (millis() - highSince >= 100) break;
+        } else {
+            highSince = 0;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    displayManager.showSplash("SYSTEM SLEEP", "Giu 2s de mo lai");
+    vTaskDelay(pdMS_TO_TICKS(500));
+
+    // 3. Tat man hinh OLED, cam bien MAX30102, micro INMP441, LED
+    displayManager.sleep();
+    max30102Sensor.sleep();
+    if (hasI2c) {
+        xSemaphoreGive(i2cMutex);
+    }
+
+    inmp441Sensor.sleep();
+    neopixelWrite(PIN_RGB_LED, 0, 0, 0);
+    digitalWrite(PIN_VOICE_LED, LOW);
+
+    // 4. Ngat MQTT va tat Wi-Fi
+    mqttManager.disconnect();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+
+    // 5. Cau hinh danh thuc bang nut nhan GPIO 7 (RTC GPIO, kich hoat muc LOW)
+    gpio_num_t wakePin = static_cast<gpio_num_t>(PIN_BUTTON);
+    rtc_gpio_pullup_en(wakePin);
+    rtc_gpio_pulldown_dis(wakePin);
+    esp_sleep_enable_ext0_wakeup(wakePin, 0);
+
+    Serial.println("[System] Goodnight! Nhan nut GPIO 7 de danh thuc he thong.");
+    Serial.flush();
+    delay(50);
+
+    esp_deep_sleep_start();
+}
+
 void taskComputeAndUI(void* parameter) {
     (void)parameter;
     Serial.printf("[FreeRTOS] TaskComputeAndUI dang chay tren Core %d\n", xPortGetCoreID());
@@ -483,16 +552,16 @@ void taskComputeAndUI(void* parameter) {
                 sysState.currentMode = static_cast<DisplayMode>(nextMode);
                 xSemaphoreGive(stateMutex);
             }
-            Serial.printf("[Button] Nhan nhanh -> Chuyen man hinh %u/5\n", nextMode + 1);
+            Serial.printf("[Button] Nhan nhanh (<3s) -> Chuyen man hinh %u/5\n", nextMode + 1);
             refreshDisplaySafe();
-        } else if (btn == ButtonEvent::LONG_PRESS) {
+        } else if (btn == ButtonEvent::LONG_PRESS_3S) {
             DisplayMode modeNow = DisplayMode::MAIN_MONITOR;
             if (xSemaphoreTake(stateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
                 modeNow = sysState.currentMode;
                 if (modeNow == DisplayMode::SYSTEM_MQTT) {
                     sysState.mqttPublishEnabled = !sysState.mqttPublishEnabled;
-                    Serial.printf("[Button] Nhan giu 3s -> Gui MQTT: %s\n",
-                                  sysState.mqttPublishEnabled ? "ON" : "OFF (Offline EdgeAI)");
+                    Serial.printf("[Button] Nhan giu 3s (Mode MQTT) -> MQTT: %s\n",
+                                  sysState.mqttPublishEnabled ? "ON (Ket noi lai)" : "OFF (Ngat ket noi)");
                 }
                 xSemaphoreGive(stateMutex);
             }
@@ -500,9 +569,17 @@ void taskComputeAndUI(void* parameter) {
             if (modeNow == DisplayMode::SYSTEM_MQTT) {
                 refreshDisplaySafe();
             } else {
-                Serial.println("[Button] Nhan giu 3s -> Doc cam bien & Du doan AI ngay!");
-                runSensorAndAiCycle();
-                lastSampleTime = millis();
+                Serial.println("[Button] Dang giu 3s -> Giu tiep den 5s de tat toan bo he thong...");
+            }
+        } else if (btn == ButtonEvent::LONG_PRESS_5S) {
+            DisplayMode modeNow = DisplayMode::MAIN_MONITOR;
+            if (xSemaphoreTake(stateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                modeNow = sysState.currentMode;
+                xSemaphoreGive(stateMutex);
+            }
+
+            if (modeNow != DisplayMode::SYSTEM_MQTT) {
+                enterDeepSleep();
             }
         }
 
@@ -522,9 +599,44 @@ void taskComputeAndUI(void* parameter) {
 }
 
 // ============================================================
+// Kiem tra giu nut >= 2 giay khi thuc day tu Deep Sleep (tranh cham nham)
+// ============================================================
+void verifyWakeupHoldOrSleepAgain() {
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_EXT0) {
+        return;
+    }
+
+    gpio_num_t wakePin = static_cast<gpio_num_t>(PIN_BUTTON);
+    rtc_gpio_deinit(wakePin);
+    pinMode(PIN_BUTTON, INPUT_PULLUP);
+
+    // Cho du WAKE_HOLD_MS (bo qua nhieu tiep diem HIGH ngan < 40ms)
+    uint32_t holdStart = millis();
+    uint32_t highSince = 0;
+    while (millis() - holdStart < WAKE_HOLD_MS) {
+        if (digitalRead(PIN_BUTTON) == HIGH) {
+            if (highSince == 0) highSince = millis();
+            if (millis() - highSince >= 40) {
+                // Chua du 2 giay ma da nha nut -> quay lai Deep Sleep ngay
+                rtc_gpio_pullup_en(wakePin);
+                rtc_gpio_pulldown_dis(wakePin);
+                esp_sleep_enable_ext0_wakeup(wakePin, 0);
+                esp_deep_sleep_start();
+            }
+        } else {
+            highSince = 0;
+        }
+        delay(10);
+    }
+}
+
+// ============================================================
 // SETUP & LOOP
 // ============================================================
 void setup() {
+    // Kiem tra ngay dau setup() truoc khi bat OLED/LED/Wi-Fi
+    verifyWakeupHoldOrSleepAgain();
+
     Serial.begin(115200);
     delay(800);
     Serial.println("\n====================================================");
@@ -540,6 +652,7 @@ void setup() {
     dhtSensor.begin();
     ldrSensor.begin();
     irSensor.begin();
+    rtc_gpio_deinit(static_cast<gpio_num_t>(PIN_BUTTON));
     buttonManager.begin();
     pinMode(PIN_VOICE_LED, OUTPUT);
     digitalWrite(PIN_VOICE_LED, LOW);
@@ -561,13 +674,13 @@ void setup() {
     aiModel.runSelfTest();
 
     // Core 0: Ket noi Wi-Fi & MQTT
-    xTaskCreatePinnedToCore(taskNetwork, "TaskNetwork", 4096, nullptr, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(taskNetwork, "TaskNetwork", 4096, nullptr, 1, &taskNetworkHandle, 0);
 
     // Core 1: MAX30102 100Hz + HealthAI (uu tien 3)
-    xTaskCreatePinnedToCore(taskMax30102, "TaskMax30102", 4096, nullptr, 3, nullptr, 1);
+    xTaskCreatePinnedToCore(taskMax30102, "TaskMax30102", 4096, nullptr, 3, &taskMax30102Handle, 1);
 
     // Core 1: INMP441 16kHz I2S + AudioAI (uu tien 2)
-    xTaskCreatePinnedToCore(taskAudio, "TaskAudio", 4096, nullptr, 2, nullptr, 1);
+    xTaskCreatePinnedToCore(taskAudio, "TaskAudio", 4096, nullptr, 2, &taskAudioHandle, 1);
 
     // Core 1: Cam bien moi truong + RoomAI + Button + OLED (uu tien 2)
     xTaskCreatePinnedToCore(taskComputeAndUI, "TaskComputeUI", 6144, nullptr, 2, nullptr, 1);

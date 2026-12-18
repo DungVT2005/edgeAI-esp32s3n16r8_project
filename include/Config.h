@@ -60,7 +60,10 @@ static const char* TOPIC_AUDIO_DATA  = "smartroom/audio";
 // Khi bat dau thu thap du lieu dai ngay (5-7 ngay), doi thanh 60000 (1 phut/lan).
 // ============================================================
 static const uint32_t SAMPLE_INTERVAL_MS = 5000;
-static const uint32_t DEBOUNCE_DELAY_MS  = 50;
-static const uint32_t LONG_PRESS_MS      = 3000; // Nhan giu >= 3 giay
+static const uint32_t DEBOUNCE_DELAY_MS  = 60;
+static const uint32_t BUTTON_COOLDOWN_MS = 250;  // Khoa nut sau khi nha de tranh nhay nhieu mode
+static const uint32_t LONG_PRESS_MS      = 3000; // Nhan giu >= 3 giay (ngat/bat MQTT o mode MQTT)
+static const uint32_t SLEEP_PRESS_MS     = 5000; // Nhan giu >= 5 giay (tat toan bo he thong & Deep Sleep)
+static const uint32_t WAKE_HOLD_MS       = 2000; // Giu nut >= 2 giay de bat lai he thong tu Deep Sleep
 
 #endif // CONFIG_H
